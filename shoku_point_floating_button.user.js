@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         喰ポイント取得ボタン（サイトセブン / 台データオンライン）
 // @namespace    wootanland.shoku-point-tool
-// @version      2.0
+// @version      2.1
 // @description  ページ右下に喰ポイント取得ボタンを表示し、タップで現在の喰ポイントを計算してツールに送信します
 // @match        https://*.site777.jp/f/D3100.do*
 // @match        https://daidata.goraggio.com/*/detail*
@@ -369,12 +369,12 @@
     function ensureListView(cb) {
       const btn = document.querySelector('button[data-target="list"]');
       if (btn && !btn.classList.contains('active')) {
-        if (pageWin.jQuery) { pageWin.jQuery(btn).trigger('click'); }
-        btn.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, view: window }));
-        btn.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true, view: window }));
-        btn.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window }));
-        btn.click();
-        setTimeout(cb, 400);
+        // どれか1つが失敗しても次の方法を試し、最後に必ず計算へ進む
+        try { if (pageWin.jQuery) { pageWin.jQuery(btn).trigger('click'); } } catch (e) { }
+        try { btn.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true })); } catch (e) { }
+        try { btn.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true })); } catch (e) { }
+        try { btn.click(); } catch (e) { }
+        setTimeout(function () { try { cb(); } catch (e) { showToast('⚠️エラー：' + (e && e.message ? e.message : e), false); } }, 400);
       } else {
         cb();
       }
@@ -480,6 +480,9 @@
   // ---- 実行振り分け --------------------------------------------------------
 
   function runAll() {
+    try { runAllInner(); } catch (e) { showToast('⚠️エラー：' + (e && e.message ? e.message : e), false); }
+  }
+  function runAllInner() {
     const host = window.location.hostname;
     if (host.indexOf('site777') !== -1) {
       runSite7();
