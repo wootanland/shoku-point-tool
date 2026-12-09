@@ -264,7 +264,20 @@
       };
 
       // 巡回中なら次の機種へ(リセット用ブックマークレットのときは再チェック)
-      const reset = window.DAIBAN_MODE === 'reset';
+      // スロットの一覧とパチンコの一覧は別の巡回として扱う
+      // (前回と違う一覧ページで押したら、その一覧で確認し直す)
+      // (URLの t=… は開くたびに変わるので比べない)
+      const pageKey = u => {
+        try {
+          const x = new URL(u);
+          x.hash = '';
+          x.searchParams.delete('t');
+          return x.pathname + x.search;
+        } catch (e) { return ''; }
+      };
+      const other = !!q.listUrl && pageKey(q.listUrl) !== pageKey(location.href);
+      const forceAll = window.DAIBAN_MODE === 'reset'; // 全機種を取り直す
+      const reset = forceAll || other;                 // 確認し直す
       window.DAIBAN_MODE = '';
       const pending = q.list.filter(n => !q.done[n]);
       if (!reset && q.list.length && pending.length) {
@@ -305,7 +318,7 @@
       const targets = chk.items.filter(i => !i.ex);
       const exN = chk.items.length - targets.length;
       const list = targets
-        .filter(i => reset || i.saved === 0 || i.saved !== counts[i.name])
+        .filter(i => forceAll || i.saved === 0 || i.saved !== counts[i.name])
         .map(i => i.name);
       const sameN = targets.length - list.length;
 
@@ -391,8 +404,10 @@
             action: 'plan', site: 'テラモバ', hallId, hallName, models: [name],
           });
         }
+        // パチンコの台番ページなら、スロットとは別に保存する
+        const kind = /standlist_pachi/.test(location.pathname) ? 'pachi' : 'slot';
         await post({
-          action: 'save', hallId, hallName, name, nos,
+          action: 'save', hallId, hallName, name, nos, kind,
           tmDone: q.list.includes(name), tmDate: today,
         });
       } catch (e) {
