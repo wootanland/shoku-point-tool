@@ -313,14 +313,15 @@
       const diff = chk.items
         .filter(i => i.saved > 0 && i.saved !== counts[i.name])
         .map(i => i.name + ': 表示' + counts[i.name] + '台/保存' + i.saved + '台');
-      // 回るのは「未取得」と「台数が変わった」機種だけ。
-      // リセット用ブックマークレットのときは全機種を取り直す
+      // 「未取得の機種」か「台数が変わった機種」が1つでもあれば、
+      // 台番の移動もありうるので全機種を回る。変化がなければ回らない。
+      // リセット用ブックマークレットのときも全機種を取り直す
       const targets = chk.items.filter(i => !i.ex);
       const exN = chk.items.length - targets.length;
-      const list = targets
-        .filter(i => forceAll || i.saved === 0 || i.saved !== counts[i.name])
-        .map(i => i.name);
-      const sameN = targets.length - list.length;
+      const changedN = targets
+        .filter(i => i.saved === 0 || i.saved !== counts[i.name]).length;
+      const list = (forceAll || changedN > 0) ? targets.map(i => i.name) : [];
+      const sameN = targets.length - changedN;
 
       // 機種ページのURLを覚えておく(台番ページから次の機種へ直接進むため)
       const urls = {};
@@ -354,9 +355,12 @@
           '\n(全機種を取り直す場合はリセット用ブックマークレットを押してください)');
         return;
       }
-      msg += '\n\n' + list.length + '機種を順番に回ります' +
-        '(変化なし' + sameN + '機種と除外' + exN + '機種はスキップ / ' +
-        '残り' + rest.length + '機種)。\n' +
+      msg += '\n\n' +
+        (forceAll
+          ? 'リセットのため、'
+          : '変化が' + changedN + '機種あったため(台番の移動もありうるので)、') +
+        '全' + list.length + '機種を順番に回ります' +
+        '(除外' + exN + '機種 / 残り' + rest.length + '機種)。\n' +
         '次の機種を開きますか?';
       if (confirm(msg)) {
         await openRow(rest[0], list.length - rest.length + 1, list.length);
