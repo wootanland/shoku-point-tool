@@ -242,7 +242,9 @@
         const c = tr.querySelector('td.space-right');
         if (!a) return null;
         const cnt = parseInt(c ? c.textContent : '', 10) || 0;
-        return { tr, name: a.textContent.trim(), cnt };
+        // 機種ページのURL(リンクが本物のURLのときだけ使う)
+        const url = /^https?:/.test(a.href) ? a.href : '';
+        return { tr, name: a.textContent.trim(), cnt, url };
       }).filter(Boolean);
       if (!rows.length) { alert('機種が見つかりません'); return; }
 
@@ -255,6 +257,7 @@
           return;
         }
         q.listUrl = location.href;
+        q.cur = name; // 台番ページで機種名を聞かずに済むように覚えておく
         saveQ();
         await toast('(' + pos + '/' + total + ') ' + name + ' を開きます', 600);
         r.tr.click();
@@ -297,11 +300,24 @@
       const diff = chk.items
         .filter(i => i.saved > 0 && i.saved !== counts[i.name])
         .map(i => i.name + ': 表示' + counts[i.name] + '台/保存' + i.saved + '台');
-      const list = chk.items.filter(i => !i.ex).map(i => i.name);
-      const exN = chk.items.length - list.length;
+      // 回るのは「未取得」と「台数が変わった」機種だけ。
+      // リセット用ブックマークレットのときは全機種を取り直す
+      const targets = chk.items.filter(i => !i.ex);
+      const exN = chk.items.length - targets.length;
+      const list = targets
+        .filter(i => reset || i.saved === 0 || i.saved !== counts[i.name])
+        .map(i => i.name);
+      const sameN = targets.length - list.length;
+
+      // 機種ページのURLを覚えておく(台番ページから次の機種へ直接進むため)
+      const urls = {};
+      rows.forEach(r => { if (r.url) urls[r.name] = r.url; });
 
       // 今日取得済みの機種は進み具合を残す
-      q = { date: today, list, done: q.done || {}, listUrl: location.href };
+      q = {
+        date: today, list, done: q.done || {}, listUrl: location.href,
+        urls, cur: '',
+      };
       saveQ();
       await post({
         action: 'tmset', hallId,
@@ -316,10 +332,20 @@
         'うち略称を自動補完' + plan.filled + '件)';
       if (todo.length) msg += '\n\n▼台番未取得(略称あり)\n' + todo.join('\n');
       if (diff.length) msg += '\n\n▼台数不一致\n' + diff.join('\n');
+      if (!rest.length) {
+        alert(msg + '\n\n' +
+          (list.length
+            ? '本日の' + list.length + '機種はすべて取得済みです。'
+            : '台番の取り直しが必要な機種はありません' +
+              '(変化なし' + sameN + '機種 / 除外' + exN + '機種)。') +
+          '\n(全機種を取り直す場合はリセット用ブックマークレットを押してください)');
+        return;
+      }
       msg += '\n\n' + list.length + '機種を順番に回ります' +
-        '(除外' + exN + '機種 / 残り' + rest.length + '機種)。\n' +
+        '(変化なし' + sameN + '機種と除外' + exN + '機種はスキップ / ' +
+        '残り' + rest.length + '機種)。\n' +
         '次の機種を開きますか?';
-      if (confirm(msg) && rest.length) {
+      if (confirm(msg)) {
         await openRow(rest[0], list.length - rest.length + 1, list.length);
       }
       return;
@@ -339,7 +365,10 @@
         .sort((a, b) => b.length - a.length);
       let name = found[0] || '';
       let manual = false;
-      if (found.length !== 1) {
+      // 一覧から開いた機種がページ内に見つかれば、それで確定(入力欄を出さない)
+      if (q.cur && found.includes(q.cur)) {
+        name = q.cur;
+      } else if (found.length !== 1) {
         const ask = found.length
           ? '機種名を確認してください'
           : '機種名を自動取得できませんでした。機種名を入力してください\n' +
@@ -373,6 +402,7 @@
       }
 
       if (q.list.includes(name)) q.done[name] = 1;
+      q.cur = '';
       saveQ();
       const doneN = q.list.filter(n => q.done[n]).length;
 
@@ -384,6 +414,26 @@
       } else {
         box.textContent = name + '  ' + nos.length + '台を保存' +
           (q.list.length ? ' (' + doneN + '/' + q.list.length + ')' : '');
+      }
+
+      // 巡回中なら、一覧に戻らず次の機種のページを直接開く
+      // (このボタン1回につきページ移動は1回だけ)
+      const next = q.list.find(n => !q.done[n]);
+      const nextUrl = next && q.urls ? q.urls[next] : '';
+      if (nextUrl) {
+        q.cur = next;
+        saveQ();
+        await new Promise(r => setTimeout(r, 600));
+        box.remove();
+        await toast('(' + (doneN + 1) + '/' + q.list.length + ') ' +
+          next + ' を開きます', 600);
+        location.href = nextUrl;
+        return;
+      }
+      if (q.list.length && !next) {
+        box.remove();
+        alert('本日の' + q.list.length + '機種はすべて完了しました。\n' +
+          '「メモを再生成」でメモを作ってください。');
       }
 
       // 一覧から来ていれば「戻る」でスクロール位置を保つ
